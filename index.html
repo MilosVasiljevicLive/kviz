@@ -1,0 +1,513 @@
+
+<!DOCTYPE html>
+<html lang="sr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kviz</title>
+
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: Arial, sans-serif;
+            background: #f4f5f7;
+            color: #222;
+            margin: 0;
+            padding: 30px 15px;
+        }
+
+        .container {
+            max-width: 700px;
+            margin: 0 auto;
+            background: white;
+            padding: 30px;
+            border-radius: 12px;
+            box-shadow: 0 3px 15px rgba(0,0,0,0.07);
+        }
+
+        h1 {
+            margin-top: 0;
+            font-size: 26px;
+        }
+
+        .progress {
+            color: #777;
+            margin-bottom: 25px;
+            font-size: 14px;
+        }
+
+        .question {
+            padding: 18px 0;
+            border-bottom: 1px solid #eee;
+        }
+
+        .question h3 {
+            margin-top: 0;
+            font-size: 18px;
+        }
+
+        .question p {
+            line-height: 1.5;
+        }
+
+        .question img {
+            max-width: 100%;
+            max-height: 400px;
+            height: auto;
+            display: block;
+            margin: 15px 0;
+            border-radius: 8px;
+            object-fit: contain;
+        }
+
+        input {
+            width: 100%;
+            padding: 12px;
+            font-size: 16px;
+            border: 1px solid #ccc;
+            border-radius: 6px;
+            margin: 10px 0;
+        }
+
+        button {
+            padding: 11px 20px;
+            background: #2563eb;
+            color: white;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 15px;
+        }
+
+        button:hover {
+            background: #1d4ed8;
+        }
+
+        .feedback {
+            margin-top: 8px;
+            font-size: 14px;
+        }
+
+        .correct {
+            color: #16803c;
+        }
+
+        .incorrect {
+            color: #dc2626;
+        }
+
+        .answered {
+            color: #16803c;
+            font-size: 14px;
+        }
+
+        .reset {
+            background: #777;
+            margin-top: 25px;
+            font-size: 13px;
+        }
+
+        .reset:hover {
+            background: #555;
+        }
+
+        .success {
+            padding: 20px 0;
+            color: #16803c;
+            font-size: 20px;
+            font-weight: bold;
+        }
+    </style>
+</head>
+
+<body>
+
+<div class="container">
+
+    <h1>Kviz</h1>
+
+    <div class="progress" id="progress"></div>
+
+    <div id="quiz"></div>
+
+    <button class="reset" id="resetButton">
+        Resetuj kviz
+    </button>
+
+</div>
+
+<script>
+
+// ========================================
+// PITANJA I ODGOVORI
+// ========================================
+
+const questions = [
+
+    {
+        question: "Koliko je 2+2?",
+        image: "",
+        answer: "4"
+    },
+
+    {
+        question: "Koja planeta je '4'?",
+        image: "",
+        answer: "Jupiter"
+    },
+
+    {
+        question: "Koja je ovo životinja?",
+        image: "images/sova.jpg",
+        answer: "Sova"
+    },
+
+    {
+        question: "Koji je glavni grad Srbije?",
+        image: "",
+        answer: "Beograd"
+    },
+
+    {
+        question: "Ko je napisao Gorski vijenac?",
+        image: "",
+        answer: "Njegos"
+    }
+
+    // Dodaj do 100 ili više pitanja.
+    //
+    // {
+    //     question: "Novo pitanje?",
+    //     image: "images/slika.jpg",
+    //     answer: "Odgovor"
+    // },
+
+];
+
+
+// ========================================
+// PODEŠAVANJA
+// ========================================
+
+const STORAGE_KEY = "moj_kviz_progress";
+const QUIZ_VERSION = "1";
+
+
+// ========================================
+// ČUVANJE NAPRETKA
+// ========================================
+
+function loadProgress() {
+
+    try {
+
+        const saved = JSON.parse(
+            localStorage.getItem(STORAGE_KEY)
+        );
+
+        if (
+            saved &&
+            saved.version === QUIZ_VERSION &&
+            Array.isArray(saved.answers) &&
+            Number.isInteger(saved.completed) &&
+            saved.completed >= 0 &&
+            saved.completed <= questions.length &&
+            saved.answers.length === saved.completed
+        ) {
+            return saved;
+        }
+
+    } catch (e) {
+        // Ako su podaci neispravni, počinje se ispočetka.
+    }
+
+    return {
+        version: QUIZ_VERSION,
+        completed: 0,
+        answers: []
+    };
+
+}
+
+let progress = loadProgress();
+
+
+function saveProgress() {
+
+    localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify(progress)
+    );
+
+}
+
+
+// ========================================
+// NORMALIZACIJA ODGOVORA
+// ========================================
+
+function normalizeAnswer(value) {
+
+    return value
+        .normalize("NFC")
+        .trim()
+        .toLocaleLowerCase("sr")
+        .replace(/đ/g, "dj")
+        .replace(/[š]/g, "s")
+        .replace(/[čć]/g, "c")
+        .replace(/[ž]/g, "z")
+        .replace(/[.,]/g, "");
+
+}
+
+
+// ========================================
+// PRIKAZ KVIZA
+// ========================================
+
+const quizElement = document.getElementById("quiz");
+const progressElement = document.getElementById("progress");
+
+
+function renderQuiz() {
+
+    quizElement.innerHTML = "";
+
+    const completed = progress.completed;
+
+    progressElement.textContent =
+        `Rešeno: ${completed} / ${questions.length}`;
+
+
+    // ====================================
+    // PRIKAŽI PRETHODNO REŠENA PITANJA
+    // ====================================
+
+    for (let i = 0; i < completed; i++) {
+
+        const questionBlock = document.createElement("div");
+        questionBlock.className = "question";
+
+        const title = document.createElement("h3");
+        title.textContent = `${i + 1}. pitanje`;
+
+        const questionText = document.createElement("p");
+        questionText.textContent = questions[i].question;
+
+        // Slika i kod prethodno rešenih pitanja
+        if (questions[i].image && questions[i].image.trim() !== "") {
+
+            const image = document.createElement("img");
+
+            image.src = questions[i].image.trim();
+            image.alt = "Slika uz pitanje";
+
+            image.onerror = function() {
+                image.style.display = "none";
+            };
+
+            questionBlock.appendChild(title);
+            questionBlock.appendChild(questionText);
+            questionBlock.appendChild(image);
+
+        } else {
+
+            questionBlock.appendChild(title);
+            questionBlock.appendChild(questionText);
+
+        }
+
+        const answerText = document.createElement("div");
+        answerText.className = "answered";
+        answerText.textContent =
+            `✓ Tačan odgovor: ${progress.answers[i]}`;
+
+        questionBlock.appendChild(answerText);
+
+        quizElement.appendChild(questionBlock);
+
+    }
+
+
+    // ====================================
+    // PROVERA DA LI SU SVA PITANJA REŠENA
+    // ====================================
+
+    if (completed >= questions.length) {
+
+        const success = document.createElement("div");
+
+        success.className = "success";
+
+        success.textContent =
+            "Čestitamo! Uspešno ste rešili sva pitanja!";
+
+        quizElement.appendChild(success);
+
+        return;
+
+    }
+
+
+    // ====================================
+    // TRENUTNO PITANJE
+    // ====================================
+
+    const currentQuestion = questions[completed];
+
+    const questionBlock = document.createElement("div");
+    questionBlock.className = "question";
+
+    const title = document.createElement("h3");
+    title.textContent = `${completed + 1}. pitanje`;
+
+    const questionText = document.createElement("p");
+    questionText.textContent = currentQuestion.question;
+
+    // Prvo naslov, pa tekst pitanja
+    questionBlock.appendChild(title);
+    questionBlock.appendChild(questionText);
+
+
+    // ====================================
+    // SLIKA ISPOD PITANJA
+    // ====================================
+
+    if (currentQuestion.image && currentQuestion.image.trim() !== "") {
+
+        const image = document.createElement("img");
+
+        image.src = currentQuestion.image.trim();
+        image.alt = "Slika uz pitanje";
+
+        image.onerror = function() {
+            image.style.display = "none";
+            console.warn("Slika nije mogla da se učita:", image.src);
+        };
+
+        questionBlock.appendChild(image);
+
+    }
+
+
+    // ====================================
+    // INPUT I DUGME
+    // ====================================
+
+    const input = document.createElement("input");
+
+    input.type = "text";
+    input.placeholder = "Unesite odgovor...";
+    input.autocomplete = "off";
+
+    const button = document.createElement("button");
+
+    button.textContent = "Proveri odgovor";
+
+    const feedback = document.createElement("div");
+
+    feedback.className = "feedback";
+
+
+    // ====================================
+    // PROVERA ODGOVORA
+    // ====================================
+
+    function checkAnswer() {
+
+        const userAnswer = normalizeAnswer(input.value);
+
+        const correctAnswer = normalizeAnswer(currentQuestion.answer);
+
+        if (!userAnswer) {
+
+            feedback.textContent = "Unesite odgovor.";
+
+            feedback.className = "feedback incorrect";
+
+            return;
+
+        }
+
+        if (userAnswer === correctAnswer) {
+
+            progress.answers.push(input.value.trim());
+
+            progress.completed++;
+
+            saveProgress();
+
+            renderQuiz();
+
+        } else {
+
+            feedback.textContent =
+                "Netačan odgovor. Pokušajte ponovo.";
+
+            feedback.className = "feedback incorrect";
+
+            input.focus();
+
+        }
+
+    }
+
+
+    button.addEventListener("click", checkAnswer);
+
+    input.addEventListener("keydown", function(event) {
+
+        if (event.key === "Enter") {
+            checkAnswer();
+        }
+
+    });
+
+
+    questionBlock.appendChild(input);
+    questionBlock.appendChild(button);
+    questionBlock.appendChild(feedback);
+
+    quizElement.appendChild(questionBlock);
+
+    input.focus();
+
+}
+
+
+// ========================================
+// RESETOVANJE KVIZA
+// ========================================
+
+document.getElementById("resetButton").addEventListener("click", function() {
+
+    if (confirm("Da li ste sigurni da želite da resetujete kviz?")) {
+
+        progress = {
+            version: QUIZ_VERSION,
+            completed: 0,
+            answers: []
+        };
+
+        saveProgress();
+
+        renderQuiz();
+
+    }
+
+});
+
+
+// ========================================
+// POKRETANJE
+// ========================================
+
+renderQuiz();
+
+</script>
+
+</body>
+</html>
